@@ -16,6 +16,8 @@ import {
   type AdminOrder,
 } from "@/lib/admin.functions";
 import {
+  APARELHO_LABEL,
+  aparelhoDoPedido,
   brlCents,
   brlCompacto,
   fmtCpf,
@@ -57,6 +59,7 @@ const PERIODS = [
 ] as const;
 
 type StatusFilter = "all" | "paid" | "pending";
+type AparelhoFilter = "all" | "android" | "iphone";
 
 function StatusPill({ status }: { status: string }) {
   return <Pill tone={status === "paid" ? "green" : "amber"}>{statusLabel(status)}</Pill>;
@@ -86,6 +89,7 @@ export function OrdersTab({ password }: OrdersTabProps) {
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState<number>(30);
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [aparelho, setAparelho] = useState<AparelhoFilter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<AdminOrder | null>(null);
 
@@ -111,10 +115,25 @@ export function OrdersTab({ password }: OrdersTabProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [password, days]);
 
+  const contAparelho = useMemo(() => {
+    const n = { android: 0, iphone: 0 };
+    for (const o of orders) {
+      const a = aparelhoDoPedido(o);
+      if (a !== "outro") n[a]++;
+    }
+    return n;
+  }, [orders]);
+
+  // O filtro de aparelho vale para tudo abaixo dele: KPIs, contagens, lista e CSV.
+  const doAparelho = useMemo(
+    () => (aparelho === "all" ? orders : orders.filter((o) => aparelhoDoPedido(o) === aparelho)),
+    [orders, aparelho],
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, "");
-    return orders.filter((o) => {
+    return doAparelho.filter((o) => {
       if (status === "paid" && !isPaid(o)) return false;
       if (status === "pending" && isPaid(o)) return false;
       if (!q) return true;
@@ -127,20 +146,20 @@ export function OrdersTab({ password }: OrdersTabProps) {
         (qDigits.length >= 3 && (c.cpf?.includes(qDigits) || c.phone?.includes(qDigits)))
       );
     });
-  }, [orders, status, query]);
+  }, [doAparelho, status, query]);
 
   const stats = useMemo(() => {
-    const paid = orders.filter(isPaid);
+    const paid = doAparelho.filter(isPaid);
     const revenue = paid.reduce((s, o) => s + o.amount_cents, 0);
     return {
-      total: orders.length,
+      total: doAparelho.length,
       paid: paid.length,
-      pending: orders.length - paid.length,
+      pending: doAparelho.length - paid.length,
       revenue,
       ticket: paid.length ? Math.round(revenue / paid.length) : 0,
-      conv: orders.length ? Math.round((paid.length / orders.length) * 100) : 0,
+      conv: doAparelho.length ? Math.round((paid.length / doAparelho.length) * 100) : 0,
     };
-  }, [orders]);
+  }, [doAparelho]);
 
   const exportCsv = () => {
     const header = [
@@ -156,6 +175,7 @@ export function OrdersTab({ password }: OrdersTabProps) {
       "Frete",
       "Valor",
       "Origem",
+      "Aparelho",
       "utm_source",
       "utm_medium",
       "utm_campaign",
@@ -184,6 +204,7 @@ export function OrdersTab({ password }: OrdersTabProps) {
         c.frete?.name,
         (o.amount_cents / 100).toFixed(2).replace(".", ","),
         origemTexto(o),
+        APARELHO_LABEL[aparelhoDoPedido(o)],
         u.utm_source,
         u.utm_medium,
         u.utm_campaign,
@@ -225,7 +246,7 @@ export function OrdersTab({ password }: OrdersTabProps) {
           label="Faturamento"
           icon={<CircleDollarSign />}
           value={brlCompacto(stats.revenue)}
-          hint="somente pedidos pagos"
+          hint={aparelho === "all" ? "somente pedidos pagos" : `pagos no ${APARELHO_LABEL[aparelho]}`}
         />
         <Kpi
           label="Pagos"
@@ -238,8 +259,8 @@ export function OrdersTab({ password }: OrdersTabProps) {
       </div>
 
       <Panel className="mt-4" bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-[#eef0f3] p-4 lg:flex-row lg:items-center">
-          <Segmented options={PERIODS} value={days} onChange={setDays} stretch />
+        <div className="flex flex-col gap-3 border-b border-[#eef0f3] p-4 lg:flex-row lg:flex-wrap lg:items-center">
+          <Segmented options={PERIODS} value={days} onChange={setDays} stretch className="lg:shrink-0" />
           <Segmented
             options={[
               { value: "all" as const, label: "Todos", count: stats.total },
@@ -249,6 +270,18 @@ export function OrdersTab({ password }: OrdersTabProps) {
             value={status}
             onChange={setStatus}
             stretch
+            className="lg:shrink-0"
+          />
+          <Segmented
+            options={[
+              { value: "all" as const, label: "Todos aparelhos" },
+              { value: "android" as const, label: "Android", count: contAparelho.android },
+              { value: "iphone" as const, label: "iPhone", count: contAparelho.iphone },
+            ]}
+            value={aparelho}
+            onChange={setAparelho}
+            stretch
+            className="lg:shrink-0"
           />
           <label className="relative lg:ml-auto lg:w-80">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3]" />
@@ -532,6 +565,7 @@ function OrderDetails({
         </Section>
 
         <Section title="Técnico">
+          <Row label="Aparelho" value={o.ua ? APARELHO_LABEL[aparelhoDoPedido(o)] : null} />
           <Row label="IP" value={o.ip} />
           <Row label="Navegador" value={o.ua} />
           <Row label="fbp" value={o.fbp} />

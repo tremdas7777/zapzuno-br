@@ -130,3 +130,19 @@ export function origemDoPedido(o: Pick<AdminOrder, "utm" | "ua">): Origem {
 
 export const origemTexto = (o: Pick<AdminOrder, "utm" | "ua">) =>
   (({ titulo, detalhe }) => [titulo, detalhe].filter(Boolean).join(" · "))(origemDoPedido(o));
+
+export type Aparelho = "android" | "iphone" | "outro";
+
+/** Aparelho do cliente pelo navegador do pedido (user-agent de quando gerou o Pix/cartão). */
+export function aparelhoDoPedido(o: Pick<AdminOrder, "ua">): Aparelho {
+  const ua = o.ua ?? "";
+  if (/Android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "iphone";
+  return "outro";
+}
+
+export const APARELHO_LABEL: Record<Aparelho, string> = {
+  android: "Android",
+  iphone: "iPhone",
+  outro: "Computador/outro",
+};
